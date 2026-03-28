@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { Globe, Users, Award, Heart } from "lucide-react";
+import { Award, Heart, MapPinned } from "lucide-react";
 
 const About = () => {
   return (
@@ -44,18 +44,20 @@ const About = () => {
             >
               <h2 className="font-display text-3xl font-bold uppercase tracking-tight md:text-4xl">
                 Made in DRC,<br />
-                <span className="text-primary">Worn Worldwide</span>
+                <span className="text-primary">Présentiel au Congo</span>
               </h2>
               <p className="text-muted-foreground leading-relaxed">
-                Fondée à Kinshasa, VSM Collection incarne l'esprit créatif et 
-                l'énergie de la jeunesse congolaise. Notre mission est simple : 
-                créer des vêtements de qualité qui racontent notre histoire tout 
-                en répondant aux standards internationaux du streetwear.
+                Fondée à Kinshasa, VSM Collection incarne l&apos;esprit créatif et
+                l&apos;énergie de la jeunesse congolaise. Aujourd&apos;hui, nos collections se
+                vendent en présentiel dans <strong className="text-foreground">deux pays</strong> :
+                le <strong className="text-foreground">Congo-Brazzaville</strong> et la{" "}
+                <strong className="text-foreground">République démocratique du Congo</strong>.
               </p>
               <p className="text-muted-foreground leading-relaxed">
-                Chaque pièce VSM est conçue avec passion, fabriquée avec soin, 
-                et portée avec fierté par une communauté grandissante de personnes 
-                qui partagent notre vision d'un style authentique et sans compromis.
+                Chaque pièce VSM est conçue avec passion et fabriquée avec soin. Nous avons
+                déjà écoulé <strong className="text-foreground">plus de 1500 pièces</strong>,
+                portées avec fierté par ceux qui partagent notre vision d&apos;un streetwear
+                authentique et sans compromis.
               </p>
             </motion.div>
 
@@ -63,23 +65,30 @@ const About = () => {
               initial={{ opacity: 0, x: 30 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
-              className="grid grid-cols-2 gap-4"
+              className="grid grid-cols-1 gap-4 sm:grid-cols-3"
             >
-              {[
-                { icon: Globe, label: "Présence mondiale", value: "15+ pays" },
-                { icon: Users, label: "Clients satisfaits", value: "5000+" },
-                { icon: Award, label: "Années d'expertise", value: "5 ans" },
-                { icon: Heart, label: "Pièces créées", value: "200+" },
-              ].map((stat, index) => (
-                <div
-                  key={stat.label}
-                  className="vsm-card flex flex-col items-center p-6 text-center"
-                >
-                  <stat.icon className="mb-3 h-8 w-8 text-primary" />
-                  <span className="font-display text-2xl font-bold">{stat.value}</span>
-                  <span className="mt-1 text-sm text-muted-foreground">{stat.label}</span>
-                </div>
-              ))}
+              <div className="vsm-card flex flex-col items-center p-6 text-center">
+                <MapPinned className="mb-3 h-8 w-8 text-primary" aria-hidden />
+                <p className="font-display text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Brazzaville · RDC
+                </p>
+                <span className="font-display text-2xl font-bold">2 pays</span>
+                <span className="mt-1 text-sm text-muted-foreground">
+                  Disponible en présentiel
+                </span>
+              </div>
+              <div className="vsm-card flex flex-col items-center p-6 text-center">
+                <Award className="mb-3 h-8 w-8 text-primary" />
+                <span className="font-display text-2xl font-bold">5 ans</span>
+                <span className="mt-1 text-sm text-muted-foreground">
+                  Années d&apos;expertise
+                </span>
+              </div>
+              <div className="vsm-card flex flex-col items-center p-6 text-center">
+                <Heart className="mb-3 h-8 w-8 text-primary" />
+                <span className="font-display text-2xl font-bold">+1500</span>
+                <span className="mt-1 text-sm text-muted-foreground">Pièces écoulées</span>
+              </div>
             </motion.div>
           </div>
         </div>

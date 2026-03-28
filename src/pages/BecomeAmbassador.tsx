@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Star,
   Users,
@@ -56,6 +57,7 @@ const benefits = [
 
 const BecomeAmbassador = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [formData, setFormData] = useState({
@@ -82,7 +84,7 @@ const BecomeAmbassador = () => {
 
       setIsSubmitting(true);
 
-      const { error } = await supabase.from("ambassador_applications").insert({
+      const payload: Record<string, any> = {
         full_name: validatedData.fullName,
         email: validatedData.email,
         phone: validatedData.phone,
@@ -90,7 +92,10 @@ const BecomeAmbassador = () => {
         username: validatedData.instagramHandle || validatedData.tiktokHandle || validatedData.facebookHandle || "",
         profile_url: validatedData.tiktokHandle || validatedData.facebookHandle || null,
         motivation: validatedData.motivation,
-      });
+      };
+      if (user?.id) payload.user_id = user.id;
+
+      const { error } = await (supabase as any).from("ambassador_applications").insert(payload);
 
       if (error) throw error;
 
@@ -176,6 +181,22 @@ const BecomeAmbassador = () => {
               auprès de votre communauté. Gagnez des commissions et accédez à des
               avantages exclusifs.
             </p>
+            {!user && (
+              <div className="mx-auto mt-6 max-w-2xl rounded-sm border border-border bg-card p-4 text-left">
+                <p className="text-sm text-muted-foreground">
+                  Pour que votre espace ambassadeur soit activé automatiquement après validation,
+                  vous devez être connecté.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button variant="hero" size="sm" onClick={() => navigate("/connexion")}>
+                    Se connecter / Créer un compte
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => navigate("/")}>
+                    Retour à l'accueil
+                  </Button>
+                </div>
+              </div>
+            )}
           </motion.div>
         </div>
       </section>

@@ -151,6 +151,10 @@
     @apply inline-flex items-center rounded-none bg-primary px-2 py-1 text-xs font-semibold uppercase tracking-wider text-primary-foreground;
   }
 
+  .vsm-role-badge {
+    @apply inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide;
+  }
+
   .vsm-price-strike {
     @apply text-muted-foreground line-through;
   }

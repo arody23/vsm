@@ -25,7 +25,7 @@ const signupSchema = loginSchema.extend({
 
 const Auth = () => {
   const navigate = useNavigate();
-  const { user, signIn, signUp, isAdmin, isAmbassador, loading, rolesLoading } = useAuth();
+  const { user, signIn, signUp, isAdmin, isAmbassador, loading, rolesLoading, refreshRoles } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -65,6 +65,10 @@ const Auth = () => {
           });
         } else {
           toast({ title: "Connexion réussie!", description: "Bienvenue sur VSM Collection." });
+          const r = await refreshRoles();
+          if (r.includes("admin")) navigate("/admin", { replace: true });
+          else if (r.includes("ambassador")) navigate("/ambassadeur", { replace: true });
+          else navigate("/mon-compte", { replace: true });
         }
       } else {
         const validated = signupSchema.parse(formData);
@@ -94,7 +98,7 @@ const Auth = () => {
     }
   };
 
-  if (loading || rolesLoading) {
+  if (loading || (user && rolesLoading)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />

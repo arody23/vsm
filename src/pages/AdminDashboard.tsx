@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Package, Users, DollarSign, ShoppingCart, Plus, Edit, Trash2,
   LogOut, Menu, X, Tag, Truck, UserCheck, BarChart3, Save, Loader2, Check, XCircle, Image, Settings,
   AlertTriangle, Eye, TrendingUp, Calendar, Phone, MapPin, ChevronDown, ChevronUp,
+  Link2, MousePointerClick, Copy,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,12 +19,32 @@ import { useAllProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } 
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Tables } from "@/integrations/supabase/types";
 import ImageUploader from "@/components/admin/ImageUploader";
 import MultiImageUploader from "@/components/admin/MultiImageUploader";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip as RechartsTooltip,
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+} from "recharts";
 
 const menuItems = [
-  { icon: BarChart3, label: "Dashboard", id: "dashboard" },
+  { icon: TrendingUp, label: "Dashboard", id: "dashboard" },
   { icon: Package, label: "Produits", id: "products" },
   { icon: ShoppingCart, label: "Commandes", id: "orders" },
   { icon: Truck, label: "Livraison", id: "delivery" },
@@ -53,6 +74,13 @@ const ORDER_STATUSES: Record<string, { label: string; color: string }> = {
   traitée: { label: "Traitée", color: "bg-blue-500/20 text-blue-600" },
   expédiée: { label: "Expédiée", color: "bg-purple-500/20 text-purple-600" },
   annulée: { label: "Annulée", color: "bg-red-500/20 text-red-600" },
+};
+
+const PRO_STATUS_COLORS: Record<string, string> = {
+  nouvelle: "#EAB308",
+  traitée: "#3B82F6",
+  expédiée: "#A855F7",
+  annulée: "#EF4444",
 };
 
 // =================== Product Form with Variants ===================
@@ -328,21 +356,61 @@ const HeroManager = () => {
 };
 
 // =================== Promo Form ===================
-const PromoForm = ({ onClose }: { onClose: () => void }) => {
+const PromoForm = ({
+  onClose,
+  ambassadors,
+  defaultAmbassadorId,
+}: {
+  onClose: () => void;
+  ambassadors: Array<{ user_id: string; full_name: string; username: string }>;
+  defaultAmbassadorId?: string;
+}) => {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ code: "", discount_value: "", discount_type: "percent", description: "", max_usage: "", is_global: true, ambassador_id: "" });
+  const [form, setForm] = useState({
+    code: "",
+    discount_value: "",
+    discount_type: "percent",
+    description: "",
+    max_usage: "",
+    is_global: !defaultAmbassadorId,
+    ambassador_id: defaultAmbassadorId || "",
+    create_tracking_link: false,
+    tracking_slug: "",
+  });
   const [saving, setSaving] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.code || !form.discount_value) return;
     setSaving(true);
-    const { error } = await supabase.from("promo_codes").insert({
+    const { data: createdPromo, error } = await supabase.from("promo_codes").insert({
       code: form.code.toUpperCase(), discount_value: Number(form.discount_value), discount_type: form.discount_type,
       description: form.description || null, max_usage: form.max_usage ? Number(form.max_usage) : null,
       is_global: form.is_global, ambassador_id: form.ambassador_id || null,
-    });
+    }).select("*").single();
     if (error) toast({ title: "Erreur", description: error.message, variant: "destructive" });
-    else { toast({ title: "Code promo créé" }); queryClient.invalidateQueries({ queryKey: ["admin-promos"] }); onClose(); }
+    else {
+      if (form.create_tracking_link && form.ambassador_id) {
+        const rawSlug = (form.tracking_slug || form.code || "VSM")
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, "");
+        const finalSlug = rawSlug.length >= 4 ? rawSlug : `${rawSlug || "VSM"}${Math.floor(100 + Math.random() * 900)}`;
+        const { error: linkErr } = await supabase.from("ambassador_links").insert({
+          ambassador_id: form.ambassador_id,
+          slug: finalSlug,
+          target_type: "shop",
+          promo_code_id: createdPromo?.id || null,
+          active: true,
+        });
+        if (linkErr) {
+          toast({ title: "Code créé, lien échoué", description: linkErr.message, variant: "destructive" });
+        }
+      }
+
+      toast({ title: "Code promo créé" });
+      queryClient.invalidateQueries({ queryKey: ["admin-promos"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-ambassadors"] });
+      onClose();
+    }
     setSaving(false);
   };
   return (
@@ -360,7 +428,41 @@ const PromoForm = ({ onClose }: { onClose: () => void }) => {
         <div className="space-y-2"><label className="text-sm font-medium">Max utilisations</label><Input type="number" value={form.max_usage} onChange={(e) => setForm({ ...form, max_usage: e.target.value })} placeholder="Illimité" /></div>
       </div>
       <div className="space-y-2"><label className="text-sm font-medium">Description</label><Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-      <div className="flex items-center gap-2"><Switch checked={form.is_global} onCheckedChange={(v) => setForm({ ...form, is_global: v })} /><label className="text-sm">Code global</label></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex items-center gap-2">
+          <Switch checked={form.is_global} onCheckedChange={(v) => setForm({ ...form, is_global: v, ambassador_id: v ? "" : form.ambassador_id })} />
+          <label className="text-sm">Code global</label>
+        </div>
+        {!form.is_global && (
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Ambassadeur</label>
+            <Select value={form.ambassador_id} onValueChange={(v) => setForm({ ...form, ambassador_id: v })}>
+              <SelectTrigger><SelectValue placeholder="Sélectionner un ambassadeur" /></SelectTrigger>
+              <SelectContent>
+                {ambassadors.map((a) => (
+                  <SelectItem key={a.user_id} value={a.user_id}>
+                    {a.full_name} {a.username ? `(@${a.username})` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
+      {!form.is_global && (
+        <div className="rounded-sm border border-border p-3 space-y-3">
+          <div className="flex items-center gap-2">
+            <Switch checked={form.create_tracking_link} onCheckedChange={(v) => setForm({ ...form, create_tracking_link: v })} />
+            <label className="text-sm">Créer aussi un lien tracking</label>
+          </div>
+          {form.create_tracking_link && (
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">Slug du lien (optionnel)</label>
+              <Input value={form.tracking_slug} onChange={(e) => setForm({ ...form, tracking_slug: e.target.value })} placeholder="ex: BRANDON25" />
+            </div>
+          )}
+        </div>
+      )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>Annuler</Button>
         <Button type="submit" disabled={saving} className="gap-2">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Créer</Button>
@@ -369,17 +471,312 @@ const PromoForm = ({ onClose }: { onClose: () => void }) => {
   );
 };
 
+/** Panneau latéral : vue globale d’un ambassadeur (tracking, promos, ventes, tendance). */
+const AmbassadorAdminDetailSheet = ({
+  application,
+  open,
+  onOpenChange,
+  orders,
+  promos,
+}: {
+  application: Record<string, unknown> | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  orders: Array<Record<string, unknown>>;
+  promos: Array<Record<string, unknown>>;
+}) => {
+  const userId = application?.user_id ? String(application.user_id) : null;
+
+  const { data: links, isLoading: linksLoading } = useQuery({
+    queryKey: ["admin-ambassador-links-detail", userId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("ambassador_links")
+        .select("*")
+        .eq("ambassador_id", userId!)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: open && !!userId,
+  });
+
+  const linkIds = useMemo(() => (links || []).map((l: { id: number }) => l.id), [links]);
+
+  const { data: clicks } = useQuery({
+    queryKey: ["admin-ambassador-clicks-detail", [...linkIds].sort((a, b) => a - b).join(",")],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("ambassador_clicks")
+        .select("id, link_id, clicked_at")
+        .in("link_id", linkIds);
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: open && linkIds.length > 0,
+  });
+
+  const ambassadorOrders = useMemo(
+    () => (userId ? orders.filter((o) => String(o.ambassador_id) === userId) : []),
+    [orders, userId]
+  );
+
+  const ambassadorPromos = useMemo(
+    () => (userId ? promos.filter((p) => p.ambassador_id != null && String(p.ambassador_id) === userId) : []),
+    [promos, userId]
+  );
+
+  const confirmedStatuses = ["traitée", "expédiée"];
+  const confirmedAmbOrders = ambassadorOrders.filter((o) => confirmedStatuses.includes(String(o.status)));
+  const caAmb = confirmedAmbOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
+  const totalClicks = (clicks || []).length;
+
+  const clicksByLinkId = useMemo(() => {
+    const m = new Map<number, number>();
+    (clicks || []).forEach((c: { link_id: number }) => {
+      m.set(c.link_id, (m.get(c.link_id) || 0) + 1);
+    });
+    return m;
+  }, [clicks]);
+
+  const evolutionData = useMemo(() => {
+    const byMonth = new Map<string, { month: string; ca: number; orders: number }>();
+    ambassadorOrders.forEach((o) => {
+      if (!o.created_at || !confirmedStatuses.includes(String(o.status))) return;
+      const d = new Date(String(o.created_at));
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
+      const cur = byMonth.get(key) || { month: label, ca: 0, orders: 0 };
+      cur.ca += Number(o.total_amount || 0);
+      cur.orders += 1;
+      byMonth.set(key, cur);
+    });
+    return Array.from(byMonth.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+  }, [ambassadorOrders]);
+
+  const copyText = (text: string) => {
+    void navigator.clipboard.writeText(text);
+    toast({ title: "Copié" });
+  };
+
+  if (!application) return null;
+
+  const fullName = String(application.full_name ?? "—");
+  const username = application.username ? `@${String(application.username).replace(/^@/, "")}` : "—";
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full overflow-y-auto border-l border-border sm:max-w-xl" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <SheetHeader className="border-b border-border pb-4 text-left">
+          <SheetTitle className="font-display text-xl">Fiche ambassadeur</SheetTitle>
+          <SheetDescription>
+            Suivi des performances, liens de tracking et commandes attribuées.
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="mt-6 space-y-6 pb-10">
+          <div className="rounded-lg border border-border bg-card/50 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-display text-lg font-semibold">{fullName}</p>
+                <p className="text-sm text-primary">{username}</p>
+                <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  {application.phone != null && String(application.phone) && (
+                    <span className="flex items-center gap-1">
+                      <Phone className="h-3.5 w-3.5" />
+                      {String(application.phone)}
+                    </span>
+                  )}
+                  {(application.main_platform != null && String(application.main_platform)) && (
+                    <span>Réseau : {String(application.main_platform)}</span>
+                  )}
+                </div>
+              </div>
+              <Badge variant={application.status === "approved" ? "default" : application.status === "rejected" ? "destructive" : "secondary"}>
+                {application.status === "approved" ? "Approuvé" : application.status === "rejected" ? "Refusé" : "En attente"}
+              </Badge>
+            </div>
+            {!userId && (
+              <p className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-200">
+                Aucun compte utilisateur lié — statistiques de ventes et tracking complets après rattachement à la validation.
+              </p>
+            )}
+          </div>
+
+          {userId && (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-lg border border-border bg-background p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Clics</p>
+                  <p className="font-display text-lg font-bold">{totalClicks}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Commandes</p>
+                  <p className="font-display text-lg font-bold">{ambassadorOrders.length}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">CA confirmé</p>
+                  <p className="font-display text-lg font-bold text-primary">{formatPrice(caAmb)}</p>
+                </div>
+                <div className="rounded-lg border border-border bg-background p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Conv. (approx.)</p>
+                  <p className="font-display text-lg font-bold">
+                    {totalClicks > 0 ? `${((confirmedAmbOrders.length / totalClicks) * 100).toFixed(1)} %` : "—"}
+                  </p>
+                </div>
+              </div>
+
+              {evolutionData.length > 0 && (
+                <div className="rounded-lg border border-border p-4">
+                  <p className="mb-3 font-display text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                    Évolution du CA (confirmé)
+                  </p>
+                  <div className="h-44">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={evolutionData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                        <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                        <YAxis tick={{ fontSize: 10 }} />
+                        <RechartsTooltip formatter={(v: number) => [formatPrice(v), "CA"]} />
+                        <Area type="monotone" dataKey="ca" stroke="hsl(var(--primary))" fill="hsl(var(--primary) / 0.15)" strokeWidth={2} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <p className="mb-2 font-display text-sm font-semibold uppercase tracking-wider">Liens de tracking</p>
+                {linksLoading ? (
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                ) : (links || []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun lien.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(links as Array<Record<string, unknown>>).map((link) => {
+                      const slug = String(link.slug);
+                      const url = `${window.location.origin}/a/${slug}`;
+                      const cid = Number(link.id);
+                      const n = clicksByLinkId.get(cid) ?? 0;
+                      return (
+                        <div key={cid} className="flex flex-col gap-2 rounded-md border border-border bg-secondary/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 text-sm font-medium">
+                              <Link2 className="h-4 w-4 shrink-0 text-primary" />
+                              <span className="truncate">/a/{slug}</span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+                              <span className="flex items-center gap-1">
+                                <MousePointerClick className="h-3.5 w-3.5" />
+                                {n} clic{n !== 1 ? "s" : ""}
+                              </span>
+                              <Badge variant="outline" className="text-[10px]">{String(link.target_type)}</Badge>
+                            </div>
+                          </div>
+                          <Button type="button" variant="ghost" size="sm" className="shrink-0 gap-1" onClick={() => copyText(url)}>
+                            <Copy className="h-4 w-4" />
+                            Copier
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <p className="mb-2 font-display text-sm font-semibold uppercase tracking-wider">Codes promo dédiés</p>
+                {ambassadorPromos.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun code rattaché.</p>
+                ) : (
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <table className="w-full text-sm">
+                      <thead className="bg-secondary/60">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium">Code</th>
+                          <th className="px-3 py-2 text-left font-medium">Réduction</th>
+                          <th className="px-3 py-2 text-left font-medium">Util.</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ambassadorPromos.map((p) => (
+                          <tr key={String(p.id)} className="border-t border-border">
+                            <td className="px-3 py-2 font-medium text-primary">{String(p.code)}</td>
+                            <td className="px-3 py-2">
+                              {String(p.discount_type) === "percent" ? `${p.discount_value}%` : formatPrice(Number(p.discount_value))}
+                            </td>
+                            <td className="px-3 py-2">{String(p.usage_count ?? 0)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <p className="mb-2 font-display text-sm font-semibold uppercase tracking-wider">Commandes attribuées</p>
+                {ambassadorOrders.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucune commande pour cet ambassadeur.</p>
+                ) : (
+                  <div className="max-h-60 overflow-auto rounded-md border border-border">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-secondary/80">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium">ID</th>
+                          <th className="px-3 py-2 text-left font-medium">Date</th>
+                          <th className="px-3 py-2 text-left font-medium">Statut</th>
+                          <th className="px-3 py-2 text-right font-medium">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ambassadorOrders.map((o) => (
+                          <tr key={String(o.id)} className="border-t border-border">
+                            <td className="px-3 py-2">#{String(o.id)}</td>
+                            <td className="px-3 py-2 text-muted-foreground">
+                              {o.created_at ? formatDate(String(o.created_at)) : "—"}
+                            </td>
+                            <td className="px-3 py-2">
+                              <Badge variant="outline" className="text-[10px]">{String(o.status)}</Badge>
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium">{formatPrice(Number(o.total_amount || 0))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+};
+
 // =================== Main Admin Dashboard ===================
+const VALID_ADMIN_TABS = new Set(menuItems.map((m) => m.id));
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user, isAdmin, signOut, loading: authLoading, rolesLoading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("dashboard");
   const [editProduct, setEditProduct] = useState<Tables<"products"> | null>(null);
   const [showProductForm, setShowProductForm] = useState(false);
   const [showPromoForm, setShowPromoForm] = useState(false);
+  const [promoDefaultAmbassadorId, setPromoDefaultAmbassadorId] = useState<string | undefined>(undefined);
+  const [ambassadorSheetApp, setAmbassadorSheetApp] = useState<Record<string, unknown> | null>(null);
   const [expandedOrder, setExpandedOrder] = useState<number | null>(null);
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    if (tab && VALID_ADMIN_TABS.has(tab)) setActiveTab(tab);
+  }, [searchParams]);
 
   const { data: products, isLoading: productsLoading } = useAllProducts();
   const deleteProduct = useDeleteProduct();
@@ -544,6 +941,16 @@ const AdminDashboard = () => {
       .slice(0, 5);
   }, [confirmedItems, products]);
 
+  const approvedAmbassadors = useMemo(() => {
+    return (ambassadorApps || [])
+      .filter((a: any) => a.status === "approved" && a.user_id)
+      .map((a: any) => ({
+        user_id: String(a.user_id),
+        full_name: a.full_name || "Ambassadeur",
+        username: a.username || "",
+      }));
+  }, [ambassadorApps]);
+
   // Realtime + polling fallback
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -633,6 +1040,52 @@ const AdminDashboard = () => {
     if (error) { toast({ title: "Erreur", description: error.message, variant: "destructive" }); return; }
     toast({ title: `Candidature ${status === "approved" ? "approuvée" : "refusée"}` });
     queryClient.invalidateQueries({ queryKey: ["admin-ambassadors"] });
+
+    if (status === "approved") {
+      try {
+        const { data: app } = await (supabase as any)
+          .from("ambassador_applications")
+          .select("id, user_id, username, full_name")
+          .eq("id", id)
+          .maybeSingle();
+
+        const userId = app?.user_id as string | null | undefined;
+        if (!userId) return;
+
+        // Grant role ambassador (ignore if already granted)
+        await (supabase as any)
+          .from("user_roles")
+          .insert({ user_id: userId, role: "ambassador" })
+          .throwOnError?.();
+
+        // Ensure at least one active tracking link exists
+        const { data: existing } = await supabase
+          .from("ambassador_links")
+          .select("id")
+          .eq("ambassador_id", userId)
+          .limit(1);
+
+        if (!existing || existing.length === 0) {
+          const base = (app?.username || app?.full_name || "VSM")
+            .toString()
+            .replace(/^@/, "")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, "");
+          const slug = (base || "VSM") + Math.floor(100 + Math.random() * 900);
+          await supabase.from("ambassador_links").insert({
+            ambassador_id: userId,
+            slug,
+            target_type: "shop",
+            active: true,
+          });
+        }
+
+        toast({ title: "Ambassadeur activé", description: "Rôle et lien de tracking créés." });
+      } catch (e: any) {
+        // Don't block approval flow if provisioning fails
+        console.error("Ambassador provisioning error:", e);
+      }
+    }
   };
   const handleOrderStatus = async (id: number, status: string) => {
     const { error } = await supabase.from("orders").update({ status }).eq("id", id);
@@ -659,6 +1112,26 @@ const AdminDashboard = () => {
     if (!confirm("Supprimer cette zone ?")) return;
     await supabase.from("delivery_zones").delete().eq("id", id);
     queryClient.invalidateQueries({ queryKey: ["admin-delivery"] });
+  };
+
+  const handleCreateTrackingForAmbassador = async (app: any) => {
+    if (!app?.user_id) {
+      toast({ title: "Compte non lié", description: "Cet ambassadeur n'a pas encore de compte utilisateur.", variant: "destructive" });
+      return;
+    }
+    const raw = (app.username || app.full_name || "VSM").toString().replace(/^@/, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const slug = `${raw || "VSM"}${Math.floor(100 + Math.random() * 900)}`;
+    const { error } = await supabase.from("ambassador_links").insert({
+      ambassador_id: app.user_id,
+      slug,
+      target_type: "shop",
+      active: true,
+    });
+    if (error) {
+      toast({ title: "Erreur", description: error.message, variant: "destructive" });
+      return;
+    }
+    toast({ title: "Lien tracking créé", description: `Slug: ${slug}` });
   };
 
   if (authLoading || rolesLoading) {
@@ -718,126 +1191,328 @@ const AdminDashboard = () => {
         </header>
 
         <div className="p-4 lg:p-8">
-          {/* ============ DASHBOARD ============ */}
+          {/* ============ DASHBOARD (PRO) ============ */}
           {activeTab === "dashboard" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-display text-sm uppercase tracking-[0.3em] text-primary">
+                    Dashboard
+                  </p>
+                  <h3 className="mt-1 font-display text-3xl font-bold uppercase tracking-tight">
+                    Pilotage & exécution
+                  </h3>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Synthèse des ventes, commandes et stock — mise à jour automatique.
+                  </p>
+                    </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" className="gap-2" onClick={() => { setEditProduct(null); setShowProductForm(true); setActiveTab("products"); }}>
+                    <Plus className="h-4 w-4" /> Nouveau produit
+                  </Button>
+                  <Button variant="outline" className="gap-2" onClick={() => { setShowPromoForm(true); setActiveTab("promos"); }}>
+                    <Tag className="h-4 w-4" /> Nouvelle promo
+                  </Button>
+                  <Button variant="outline" className="gap-2" onClick={() => setActiveTab("orders")}>
+                    <ShoppingCart className="h-4 w-4" /> Gérer commandes
+                  </Button>
+                </div>
+              </div>
+
+              {/* KPI row */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {stats.map((stat, i) => (
-                  <motion.div key={stat.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }} className="vsm-card p-6">
-                    <div className="flex items-center justify-between">
-                      <stat.icon className={`h-8 w-8 ${stat.color}`} />
-                      <TrendingUp className="h-4 w-4 text-muted-foreground" />
-                    </div>
-                    <p className="mt-4 font-display text-2xl font-bold">{stat.value}</p>
-                    <p className="text-sm text-muted-foreground">{stat.label}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{stat.sub}</p>
-                  </motion.div>
-                ))}
-              </div>
-
-              {/* Low stock alert */}
-              {lowStockProducts.length > 0 && (
-                <div className="vsm-card border-yellow-500/50 p-4">
-                  <div className="mb-3 flex items-center gap-2">
-                    <AlertTriangle className="h-5 w-5 text-yellow-500" />
-                    <h3 className="font-display font-semibold">Alertes stock faible</h3>
+                <div className="vsm-card p-6">
+                  <div className="flex items-center justify-between">
+                    <DollarSign className="h-8 w-8 text-primary" />
+                    <Badge variant="secondary">Confirmées</Badge>
                   </div>
-                  <div className="space-y-2">
-                    {lowStockProducts.map(p => (
-                      <div key={p.id} className="flex items-center justify-between rounded-sm bg-yellow-500/10 px-3 py-2">
-                        <div className="flex items-center gap-3">
-                          {p.image_url && <img src={p.image_url} alt="" className="h-8 w-8 rounded-sm object-cover" />}
-                          <span className="text-sm font-medium">{p.name}</span>
+                  <p className="mt-4 font-display text-2xl font-bold">{formatPrice(totalSales)}</p>
+                  <p className="text-sm text-muted-foreground">Chiffre d’affaires total</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{formatPrice(monthRevenue)} ce mois</p>
                         </div>
-                        <Badge variant="destructive">{p.stock ?? 0} restant(s)</Badge>
+                <div className="vsm-card p-6">
+                  <div className="flex items-center justify-between">
+                    <ShoppingCart className="h-8 w-8 text-primary" />
+                    {pendingOrders.length > 0 ? (
+                      <Badge variant="destructive">{pendingOrders.length} à traiter</Badge>
+                    ) : (
+                      <Badge variant="secondary">R.A.S</Badge>
+                    )}
                       </div>
-                    ))}
+                  <p className="mt-4 font-display text-2xl font-bold">{totalOrders}</p>
+                  <p className="text-sm text-muted-foreground">Commandes totales</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{pendingOrders.length} nouvelles</p>
                   </div>
-                </div>
-              )}
-
-              <div className="grid gap-4 lg:grid-cols-2">
                 <div className="vsm-card p-6">
-                  <h3 className="mb-4 font-display text-lg font-semibold">Top produits vendus</h3>
-                  {topSellingProducts.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Aucune vente enregistrée.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {topSellingProducts.map((product, index) => (
-                        <div key={product.productId} className="flex items-center justify-between rounded-sm border border-border px-3 py-2">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="secondary">#{index + 1}</Badge>
-                            <span className="text-sm font-medium">{product.name}</span>
+                  <div className="flex items-center justify-between">
+                    <Package className="h-8 w-8 text-primary" />
+                    {(lowStockProducts.length > 0 || lowStockVariants.length > 0) ? (
+                      <Badge variant="destructive">Alertes</Badge>
+                    ) : (
+                      <Badge variant="secondary">OK</Badge>
+                    )}
+                  </div>
+                  <p className="mt-4 font-display text-2xl font-bold">{soldUnits}</p>
+                  <p className="text-sm text-muted-foreground">Articles vendus</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{inventoryUnits} en inventaire</p>
+                </div>
+                <div className="vsm-card p-6">
+                  <div className="flex items-center justify-between">
+                    <Users className="h-8 w-8 text-primary" />
+                    {pendingApps > 0 ? (
+                      <Badge variant="destructive">{pendingApps} demandes</Badge>
+                    ) : (
+                      <Badge variant="secondary">—</Badge>
+                    )}
                           </div>
-                          <span className="text-sm font-semibold text-primary">{product.qty} vendu(s)</span>
+                  <p className="mt-4 font-display text-2xl font-bold">{totalClients}</p>
+                  <p className="text-sm text-muted-foreground">Clients</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Candidatures: {pendingApps}</p>
                         </div>
-                      ))}
                     </div>
-                  )}
-                </div>
 
+              {/* Extra KPIs */}
+              <div className="grid gap-4 lg:grid-cols-3">
                 <div className="vsm-card p-6">
-                  <h3 className="mb-4 font-display text-lg font-semibold">Variantes critiques</h3>
-                  {lowStockVariants.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Aucune variante critique.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {lowStockVariants.slice(0, 6).map((variant) => (
-                        <div
-                          key={variant.id}
-                          className="flex items-center justify-between rounded-sm border border-border px-3 py-2"
-                        >
-                          <span className="text-sm text-muted-foreground">
-                            Produit #{variant.product_id} • {variant.color} / {variant.size}
-                          </span>
-                          <Badge variant="destructive">{variant.stock} restant(s)</Badge>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="mb-1 flex items-center justify-between">
+                    <h4 className="font-display text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                      Panier moyen (confirmées)
+                    </h4>
+                  </div>
+                  <p className="font-display text-2xl font-bold text-primary">
+                    {formatPrice(
+                      confirmedOrders.length > 0
+                        ? Math.floor(totalSales / confirmedOrders.length)
+                        : 0
+                    )}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Basé sur {confirmedOrders.length} commandes confirmées
+                  </p>
+                </div>
+                <div className="vsm-card p-6">
+                  <h4 className="font-display text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                    Revenus aujourd’hui (confirmées)
+                  </h4>
+                  <p className="mt-1 font-display text-2xl font-bold text-primary">
+                    {formatPrice(
+                      confirmedOrders
+                        .filter((o: any) => {
+                          if (!o.created_at) return false;
+                          const d = new Date(o.created_at);
+                          const n = new Date();
+                          return d.toDateString() === n.toDateString();
+                        })
+                        .reduce((s: number, o: any) => s + Number(o.total_amount || 0), 0)
+                    )}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Objectif: traiter & expédier rapidement
+                  </p>
+                </div>
+                <div className="vsm-card p-6">
+                  <h4 className="font-display text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                    Actions rapides
+                  </h4>
+                  <div className="mt-4 grid gap-2">
+                    <Button variant="outline" className="justify-start gap-2" onClick={() => setActiveTab("ambassadors")}>
+                      <UserCheck className="h-4 w-4 text-primary" />
+                      Valider des ambassadeurs
+                    </Button>
+                    <Button variant="outline" className="justify-start gap-2" onClick={() => setActiveTab("delivery")}>
+                      <Truck className="h-4 w-4 text-primary" />
+                      Gérer livraison
+                    </Button>
+                  </div>
                 </div>
               </div>
 
-              {/* Recent orders */}
-              <div className="vsm-card p-6">
-                <div className="mb-4 flex items-center justify-between">
-                  <h3 className="font-display text-lg font-semibold">Commandes récentes</h3>
-                  <Button variant="ghost" size="sm" onClick={() => setActiveTab("orders")}>Voir tout</Button>
+              {/* Charts */}
+              <div className="grid gap-4 lg:grid-cols-5">
+                <div className="vsm-card p-6 lg:col-span-3">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h4 className="font-display text-lg font-semibold">Revenus (14 jours)</h4>
+                    <span className="text-xs text-muted-foreground">Confirmées uniquement</span>
+                  </div>
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={(() => {
+                          const days = 14;
+                          const now = new Date();
+                          const byDay = new Map<string, number>();
+                          confirmedOrders.forEach((o: any) => {
+                            if (!o.created_at) return;
+                            const d = new Date(o.created_at);
+                            const key = d.toISOString().slice(0, 10);
+                            byDay.set(key, (byDay.get(key) || 0) + Number(o.total_amount || 0));
+                          });
+                          const out: { day: string; value: number }[] = [];
+                          for (let i = days - 1; i >= 0; i--) {
+                            const d = new Date(now);
+                            d.setDate(now.getDate() - i);
+                            const key = d.toISOString().slice(0, 10);
+                            out.push({
+                              day: d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }),
+                              value: byDay.get(key) || 0,
+                            });
+                          }
+                          return out;
+                        })()}
+                        margin={{ top: 10, right: 10, bottom: 0, left: 0 }}
+                      >
+                        <XAxis dataKey="day" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
+                        <YAxis tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
+                        <RechartsTooltip
+                          contentStyle={{
+                            background: "hsl(var(--card))",
+                            border: "1px solid hsl(var(--border))",
+                            borderRadius: 8,
+                          }}
+                          formatter={(v: any) => [formatPrice(Number(v)), "Revenus"]}
+                        />
+                        <Area type="monotone" dataKey="value" stroke="#E11D48" fill="#E11D48" fillOpacity={0.15} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                        </div>
                 </div>
-                {allOrders.length === 0 ? (
-                  <p className="text-muted-foreground">Aucune commande pour le moment.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {allOrders.slice(0, 5).map((order) => {
-                      const statusInfo = ORDER_STATUSES[order.status] || ORDER_STATUSES.nouvelle;
+
+                <div className="vsm-card p-6 lg:col-span-2">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h4 className="font-display text-lg font-semibold">Statuts commandes</h4>
+                    <span className="text-xs text-muted-foreground">Toutes</span>
+                  </div>
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={(() => {
+                            const counts: Record<string, number> = {};
+                            allOrders.forEach((o: any) => {
+                              counts[o.status] = (counts[o.status] || 0) + 1;
+                            });
+                            return Object.entries(counts).map(([status, count]) => ({
+                              name: ORDER_STATUSES[status]?.label || status,
+                              status,
+                              value: count,
+                            }));
+                          })()}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={55}
+                          outerRadius={85}
+                          paddingAngle={2}
+                        >
+                          {(() => {
+                            const counts: Record<string, number> = {};
+                            allOrders.forEach((o: any) => { counts[o.status] = (counts[o.status] || 0) + 1; });
+                            return Object.keys(counts);
+                          })().map((status) => (
+                            <Cell key={status} fill={PRO_STATUS_COLORS[status] || "#64748B"} />
+                          ))}
+                        </Pie>
+                        <RechartsTooltip
+                          contentStyle={{
+                            background: "hsl(var(--card))",
+                            border: "1px solid hsl(var(--border))",
+                            borderRadius: 8,
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    </div>
+                  <div className="mt-4 grid gap-2">
+                    {(["nouvelle", "traitée", "expédiée", "annulée"] as const).map((s) => {
+                      const count = allOrders.filter((o: any) => o.status === s).length;
                       return (
-                        <div key={order.id} className="flex items-center justify-between rounded-sm border border-border p-3">
-                          <div>
-                            <span className="font-medium">#{order.id}</span>
-                            <span className="ml-2 text-sm text-muted-foreground">{(order as any).customer_name || "Client"}</span>
-                            <span className="ml-2 text-xs text-muted-foreground">{order.created_at ? formatDate(order.created_at) : ""}</span>
+                        <div key={s} className="flex items-center justify-between text-sm">
+                          <div className="flex items-center gap-2">
+                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: PRO_STATUS_COLORS[s] }} />
+                            <span className="text-muted-foreground">{ORDER_STATUSES[s].label}</span>
                           </div>
-                          <div className="flex items-center gap-3">
-                            <span className="font-semibold text-primary">{formatPrice(Number(order.total_amount))}</span>
-                            <span className={`rounded-full px-2 py-1 text-xs font-medium ${statusInfo.color}`}>{statusInfo.label}</span>
-                          </div>
+                          <span className="font-medium">{count}</span>
                         </div>
                       );
                     })}
                   </div>
-                )}
+                </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Button variant="outline" className="h-24 flex-col gap-2" onClick={() => { setEditProduct(null); setShowProductForm(true); setActiveTab("products"); }}>
-                  <Plus className="h-6 w-6 text-primary" />Ajouter un produit
+              <div className="grid gap-4 lg:grid-cols-5">
+                <div className="vsm-card p-6 lg:col-span-3">
+                <div className="mb-4 flex items-center justify-between">
+                    <h4 className="font-display text-lg font-semibold">Top produits (unités)</h4>
+                    <span className="text-xs text-muted-foreground">Confirmées</span>
+                </div>
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={topSellingProducts.map((p) => ({ name: p.name, qty: p.qty }))} margin={{ left: 0, right: 10 }}>
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" interval={0} angle={-15} textAnchor="end" height={60} />
+                        <YAxis tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
+                        <RechartsTooltip
+                          contentStyle={{
+                            background: "hsl(var(--card))",
+                            border: "1px solid hsl(var(--border))",
+                            borderRadius: 8,
+                          }}
+                        />
+                        <Bar dataKey="qty" fill="#E11D48" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="vsm-card p-6 lg:col-span-2">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h4 className="font-display text-lg font-semibold">À traiter maintenant</h4>
+                    <Button variant="ghost" size="sm" onClick={() => setActiveTab("orders")}>Voir</Button>
+                  </div>
+                  {pendingOrders.length === 0 ? (
+                    <div className="rounded-sm border border-border bg-secondary p-4 text-sm text-muted-foreground">
+                      Aucune commande “nouvelle”. Bon travail.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {pendingOrders.slice(0, 6).map((o: any) => (
+                        <div key={o.id} className="flex items-center justify-between rounded-sm border border-border px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">#{o.id} • {(o as any).customer_name || "Client"}</p>
+                            <p className="text-xs text-muted-foreground">{o.created_at ? formatDate(o.created_at) : ""}</p>
+                          </div>
+                          <div className="ml-3 flex items-center gap-2 text-right">
+                            <p className="text-sm font-semibold text-primary">{formatPrice(Number(o.total_amount || 0))}</p>
+                            <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${ORDER_STATUSES.nouvelle.color}`}>
+                              {ORDER_STATUSES.nouvelle.label}
+                            </span>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => handleOrderStatus(o.id, "traitée")}
+                            >
+                              Marquer traitée
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                  {(lowStockProducts.length > 0 || lowStockVariants.length > 0) && (
+                    <div className="mt-4 rounded-sm border border-yellow-500/40 bg-yellow-500/10 p-4">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 text-yellow-500" />
+                        <p className="text-sm font-medium">Alertes stock</p>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {lowStockProducts.length} produit(s) faible stock • {lowStockVariants.length} variante(s) critiques
+                      </p>
+                      <Button variant="ghost" size="sm" className="mt-3" onClick={() => setActiveTab("products")}>
+                        Aller aux produits
                 </Button>
-                <Button variant="outline" className="h-24 flex-col gap-2" onClick={() => { setShowPromoForm(true); setActiveTab("promos"); }}>
-                  <Tag className="h-6 w-6 text-primary" />Créer une promo
-                </Button>
-                <Button variant="outline" className="h-24 flex-col gap-2" onClick={() => setActiveTab("hero")}>
-                  <Image className="h-6 w-6 text-primary" />Modifier le héros
-                </Button>
+                    </div>
+                  )}
+                </div>
               </div>
             </motion.div>
           )}
@@ -1074,7 +1749,7 @@ const AdminDashboard = () => {
                 <h3 className="font-display text-xl font-bold">Codes Promo</h3>
                 <Dialog open={showPromoForm} onOpenChange={setShowPromoForm}>
                   <DialogTrigger asChild><Button className="gap-2"><Plus className="h-4 w-4" />Nouveau code</Button></DialogTrigger>
-                  <DialogContent className="max-w-lg"><DialogHeader><DialogTitle>Créer un code promo</DialogTitle></DialogHeader><PromoForm onClose={() => setShowPromoForm(false)} /></DialogContent>
+                  <DialogContent className="max-w-lg"><DialogHeader><DialogTitle>Créer un code promo</DialogTitle></DialogHeader><PromoForm ambassadors={approvedAmbassadors} defaultAmbassadorId={promoDefaultAmbassadorId} onClose={() => { setShowPromoForm(false); setPromoDefaultAmbassadorId(undefined); }} /></DialogContent>
                 </Dialog>
               </div>
               <div className="vsm-card overflow-hidden">
@@ -1108,7 +1783,12 @@ const AdminDashboard = () => {
           {/* ============ AMBASSADORS ============ */}
           {activeTab === "ambassadors" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-              <h3 className="font-display text-xl font-bold">Candidatures Ambassadeurs</h3>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <h3 className="font-display text-xl font-bold">Candidatures Ambassadeurs</h3>
+                <p className="max-w-xl text-sm text-muted-foreground">
+                  Cliquez sur une ligne pour ouvrir la fiche détaillée : ventes, liens, clics et codes promo.
+                </p>
+              </div>
               <div className="vsm-card overflow-hidden">
                 <table className="w-full">
                   <thead className="border-b border-border bg-secondary"><tr>
@@ -1117,11 +1797,24 @@ const AdminDashboard = () => {
                     <th className="px-4 py-3 text-left text-sm font-semibold">Plateforme</th>
                     <th className="px-4 py-3 text-left text-sm font-semibold">Username</th>
                     <th className="px-4 py-3 text-left text-sm font-semibold">Statut</th>
+                    <th className="px-4 py-3 text-left text-sm font-semibold">Fiche</th>
                     <th className="px-4 py-3 text-right text-sm font-semibold">Actions</th>
                   </tr></thead>
                   <tbody>
                     {(ambassadorApps || []).map((app) => (
-                      <tr key={app.id} className="border-b border-border last:border-0">
+                      <tr
+                        key={app.id}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setAmbassadorSheetApp(app as Record<string, unknown>);
+                          }
+                        }}
+                        className="cursor-pointer border-b border-border last:border-0 hover:bg-muted/50"
+                        onClick={() => setAmbassadorSheetApp(app as Record<string, unknown>)}
+                      >
                         <td className="px-4 py-4 font-medium">{app.full_name}</td>
                         <td className="px-4 py-4 text-muted-foreground">{app.phone}</td>
                         <td className="px-4 py-4">{app.main_platform}</td>
@@ -1131,12 +1824,41 @@ const AdminDashboard = () => {
                             {app.status === "approved" ? "Approuvé" : app.status === "rejected" ? "Refusé" : "En attente"}
                           </Badge>
                         </td>
+                        <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
+                          {app.user_id ? (
+                            <Button size="sm" variant="secondary" asChild>
+                              <Link to={`/admin/ambassadeur/${app.user_id}`}>Page dédiée</Link>
+                            </Button>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-4">
-                          <div className="flex justify-end gap-2">
+                          <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                             {app.status === "pending" && (
                               <>
                                 <Button size="sm" variant="outline" className="text-green-500" onClick={() => handleAppStatus(app.id, "approved")}><Check className="h-4 w-4" /></Button>
                                 <Button size="sm" variant="outline" className="text-red-500" onClick={() => handleAppStatus(app.id, "rejected")}><XCircle className="h-4 w-4" /></Button>
+                              </>
+                            )}
+                            {app.status === "approved" && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleCreateTrackingForAmbassador(app)}
+                                  className="text-primary"
+                                >
+                                  Lien
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => { setPromoDefaultAmbassadorId(app.user_id || undefined); setShowPromoForm(true); setActiveTab("promos"); }}
+                                  className="text-primary"
+                                >
+                                  Promo
+                                </Button>
                               </>
                             )}
                           </div>
@@ -1147,6 +1869,13 @@ const AdminDashboard = () => {
                 </table>
                 {(ambassadorApps || []).length === 0 && <p className="py-8 text-center text-muted-foreground">Aucune candidature.</p>}
               </div>
+              <AmbassadorAdminDetailSheet
+                application={ambassadorSheetApp}
+                open={!!ambassadorSheetApp}
+                onOpenChange={(v) => { if (!v) setAmbassadorSheetApp(null); }}
+                orders={allOrders as Array<Record<string, unknown>>}
+                promos={(promoCodes || []) as Array<Record<string, unknown>>}
+              />
             </motion.div>
           )}
 

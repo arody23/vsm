@@ -24,6 +24,7 @@ import { Loader2, MessageCircle, Truck, MapPin, Gift, Calendar } from "lucide-re
 const USD_TO_FC = 2500;
 const FREE_DELIVERY_THRESHOLD_USD = 100;
 const FREE_DELIVERY_THRESHOLD_FC = FREE_DELIVERY_THRESHOLD_USD * USD_TO_FC;
+const REF_STORAGE_KEY = "vsm_ref";
 
 const Checkout = () => {
   const navigate = useNavigate();
@@ -109,6 +110,18 @@ const Checkout = () => {
     setIsSubmitting(true);
 
     try {
+      // Load persisted ambassador referral (if any)
+      let sourceLinkId: number | null = null;
+      try {
+        const raw = localStorage.getItem(REF_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { linkId?: number; ts?: number };
+          if (typeof parsed?.linkId === "number") sourceLinkId = parsed.linkId;
+        }
+      } catch {
+        // ignore
+      }
+
       // Look up promo_code_id if promo applied
       let promoCodeId: number | null = null;
       if (promoCode) {
@@ -147,6 +160,7 @@ const Checkout = () => {
           _promo_code_id: promoCodeId,
           _promo_discount: promoDiscount,
           _total_amount: totalWithDelivery,
+          _source_link_id: sourceLinkId,
           _items: orderItemsPayload,
         }
       );

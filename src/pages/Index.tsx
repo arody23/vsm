@@ -7,6 +7,8 @@ import BrandValues from "@/components/BrandValues";
 import Footer from "@/components/Footer";
 import { supabase } from "@/integrations/supabase/client";
 
+const REF_STORAGE_KEY = "vsm_ref";
+
 const Index = () => {
   const [searchParams] = useSearchParams();
 
@@ -24,6 +26,12 @@ const Index = () => {
         .maybeSingle();
 
       if (link) {
+        // Persist referral to be attached at checkout
+        localStorage.setItem(
+          REF_STORAGE_KEY,
+          JSON.stringify({ linkId: link.id, slug: ref.toUpperCase(), ts: Date.now() })
+        );
+
         await supabase.from("ambassador_clicks").insert({
           link_id: link.id,
           referrer: document.referrer || null,

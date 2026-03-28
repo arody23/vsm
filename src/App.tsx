@@ -14,10 +14,12 @@ import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import Auth from "./pages/Auth";
 import AdminDashboard from "./pages/AdminDashboard";
+import AdminAmbassadorDetail from "./pages/AdminAmbassadorDetail";
 import AmbassadorDashboard from "./pages/AmbassadorDashboard";
 import ClientDashboard from "./pages/ClientDashboard";
 import BecomeAmbassador from "./pages/BecomeAmbassador";
 import NotFound from "./pages/NotFound";
+import AmbassadorLink from "./pages/AmbassadorLink";
 
 const queryClient = new QueryClient();
 
@@ -39,7 +41,9 @@ const App = () => (
               <Route path="/commande" element={<Checkout />} />
               <Route path="/connexion" element={<Auth />} />
               <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/admin/ambassadeur/:userId" element={<AdminAmbassadorDetail />} />
               <Route path="/ambassadeur" element={<AmbassadorDashboard />} />
+              <Route path="/a/:slug" element={<AmbassadorLink />} />
               <Route path="/mon-compte" element={<ClientDashboard />} />
               <Route path="/devenir-ambassadeur" element={<BecomeAmbassador />} />
               <Route path="*" element={<NotFound />} />

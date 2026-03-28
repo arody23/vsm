@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, ShoppingCart, Check, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ShoppingCart, Check, Loader2, Share2, Copy, MessageCircle } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/context/CartContext";
 import { useProduct } from "@/hooks/useProducts";
+import { toast } from "@/hooks/use-toast";
 
 const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -96,6 +97,30 @@ const ProductDetail = () => {
 
   const nextImage = () => setSelectedImage((prev) => (prev + 1) % images.length);
   const prevImage = () => setSelectedImage((prev) => (prev - 1 + images.length) % images.length);
+  const productUrl = `${window.location.origin}/produit/${product.id}`;
+
+  const handleCopyLink = async () => {
+    await navigator.clipboard.writeText(productUrl);
+    toast({ title: "Lien copié", description: "Le lien du produit a été copié." });
+  };
+
+  const handleNativeShare = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: product.name,
+          text: `Découvre ce produit: ${product.name}`,
+          url: productUrl,
+        });
+      } else {
+        await handleCopyLink();
+      }
+    } catch {
+      // user cancelled share
+    }
+  };
+
+  const openShare = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 
   return (
     <main className="min-h-screen bg-background">
@@ -226,6 +251,53 @@ const ProductDetail = () => {
               <Button variant="hero" size="xl" className="w-full gap-2" onClick={handleAddToCart} disabled={!canAddToCart}>
                 {isAdded ? (<><Check className="h-5 w-5" />Ajouté au panier!</>) : (<><ShoppingCart className="h-5 w-5" />Ajouter au panier</>)}
               </Button>
+
+              <div className="rounded-sm border border-border bg-card p-4">
+                <p className="mb-3 text-sm font-medium">Partager ce produit</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" className="gap-2" onClick={handleNativeShare}>
+                    <Share2 className="h-4 w-4" /> Partager
+                  </Button>
+                  <Button variant="outline" size="sm" className="gap-2" onClick={handleCopyLink}>
+                    <Copy className="h-4 w-4" /> Copier lien
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() =>
+                      openShare(
+                        `https://wa.me/?text=${encodeURIComponent(`Découvre ${product.name} sur VSM: ${productUrl}`)}`
+                      )
+                    }
+                  >
+                    <MessageCircle className="h-4 w-4" /> WhatsApp
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      openShare(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(productUrl)}`)
+                    }
+                  >
+                    Facebook
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      openShare(
+                        `https://twitter.com/intent/tweet?text=${encodeURIComponent(product.name)}&url=${encodeURIComponent(productUrl)}`
+                      )
+                    }
+                  >
+                    X
+                  </Button>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Instagram n'autorise pas le partage de lien direct depuis le web: utilise “Copier lien” puis colle-le en story/bio.
+                </p>
+              </div>
 
               {!hasVariants && (
                 <div className="flex items-center gap-2">
